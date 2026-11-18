@@ -3,10 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
+  "config": {
+    "port": 4747
+  },
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "dev": "next dev -H 127.0.0.1 -p $npm_package_config_port",
     "build": "next build",
-    "start": "next start -H 127.0.0.1 -p 3000",
+    "start": "next start -H 127.0.0.1 -p $npm_package_config_port",
     "test": "node --test \"test/**/*.test.ts\"",
     "counts": "node scripts/print-counts.mjs",
     "install-service": "node scripts/install-service.mjs",

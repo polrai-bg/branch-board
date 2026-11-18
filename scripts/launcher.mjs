@@ -1,4 +1,5 @@
 // Small helper on port 3010. The Desktop icon opens launcher/index.html, and Start calls this.
+import { readFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -6,10 +7,11 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const port = 3010;
+const boardPort = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).config.port;
 
 function boardUp() {
   return new Promise((resolve) => {
-    const req = httpRequest({ host: "127.0.0.1", port: 3000, method: "GET", timeout: 500 }, (res) => {
+    const req = httpRequest({ host: "127.0.0.1", port: boardPort, method: "GET", timeout: 500 }, (res) => {
       res.resume();
       resolve(true);
     });
@@ -34,7 +36,7 @@ const starting = `<!doctype html>
 <script>
   async function up() {
     try {
-      await fetch("http://127.0.0.1:3000/", { mode: "no-cors", cache: "no-store" });
+      await fetch("http://127.0.0.1:${boardPort}/", { mode: "no-cors", cache: "no-store" });
       return true;
     } catch {
       return false;
@@ -43,7 +45,7 @@ const starting = `<!doctype html>
   (async () => {
     for (;;) {
       if (await up()) {
-        location.replace("http://127.0.0.1:3000/");
+        location.replace("http://127.0.0.1:${boardPort}/");
         return;
       }
       await new Promise((r) => setTimeout(r, 400));

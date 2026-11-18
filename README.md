@@ -1,6 +1,6 @@
 # Branch Board
 
-A local web page that lists every branch across your GitHub repos, which agent made it (Claude, Cursor, Codex, and others), its base, and whether it is merged, in review, or still in progress. Read-only. Runs on your Mac at `http://127.0.0.1:3000`.
+A local web page that lists every branch across your GitHub repos, which agent made it (Claude, Cursor, Codex, and others), its base, and whether it is merged, in review, or still in progress. Read-only. Runs on your Mac at `http://127.0.0.1:4747`.
 
 Visual direction lives in `DESIGN.md`: warm paper chrome, Claude Desktop calm, GitKraken-style scannable status.
 
@@ -8,10 +8,12 @@ Visual direction lives in `DESIGN.md`: warm paper chrome, Claude Desktop calm, G
 
 Requirements: Node 20+, Git 2.40+, a GitHub fine-grained personal access token.
 
+The port is set once, in `package.json` under `config.port` (default 4747). Change it there and everything else follows.
+
 1. `npm install`
 2. Copy `branchboard.config.example.json` to `branchboard.config.json` and fill in your GitHub owner and repos. Each repo lists the branches that count as a base, in order.
 3. Create `.env.local` with one line: `GITHUB_TOKEN=github_pat_...`. The token needs read access to Contents, Pull requests, Issues, and Metadata on each listed repo.
-4. `npm run dev` and open `http://127.0.0.1:3000`.
+4. `npm run dev` and open `http://127.0.0.1:4747`.
 
 The app refuses to start without `branchboard.config.json`. It refreshes from GitHub every `refreshMinutes` (default 2). The page shows the cached snapshot on load, then refreshes, and polls every 30 seconds.
 
@@ -41,11 +43,11 @@ Click a row to see the last 5 commits, the merge base, and the raw record. Repo,
 
 ## Desktop icon
 
-`Branch Board.app` opens `launcher/index.html` in Chrome. **Start** runs the board and then opens `http://127.0.0.1:3000`. If the board is already running, **Start** just opens it. Drag the app to the Desktop or the Dock.
+`Branch Board.app` opens `launcher/index.html` in Chrome. **Start** runs the board and then opens `http://127.0.0.1:4747`. If the board is already running, **Start** just opens it. Drag the app to the Desktop or the Dock.
 
 ## Stay running
 
-`npm run install-service` writes `~/Library/LaunchAgents/local.branchboard.plist`. The board starts at login on `http://127.0.0.1:3000` and launchd starts it again if it exits. It still refreshes every `refreshMinutes` (default 2). `npm run uninstall-service` removes the agent.
+`npm run install-service` writes `~/Library/LaunchAgents/local.branchboard.plist`. The board starts at login on `http://127.0.0.1:4747` and launchd starts it again if it exits. It still refreshes every `refreshMinutes` (default 2). `npm run uninstall-service` removes the agent.
 
 Logs go to `.branchboard/logs/`.
 

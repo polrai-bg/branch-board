@@ -25,16 +25,17 @@ if [ -z "$NODE" ]; then
   exit 1
 fi
 export PATH="$(dirname "$NODE"):$PATH"
+URL="http://127.0.0.1:$("$NODE" -p "require('./package.json').config.port")/"
 
 if [ "$MODE" = "start" ]; then
-  if ! curl -sf -o /dev/null --max-time 1 http://127.0.0.1:3000/; then
+  if ! curl -sf -o /dev/null --max-time 1 $URL; then
     nohup npm run dev >>/tmp/branchboard-dev.log 2>&1 &
     for _ in $(seq 1 40); do
-      curl -sf -o /dev/null --max-time 1 http://127.0.0.1:3000/ && break
+      curl -sf -o /dev/null --max-time 1 $URL && break
       sleep 0.5
     done
   fi
-  open -a "Google Chrome" "http://127.0.0.1:3000/" || open "http://127.0.0.1:3000/"
+  open -a "Google Chrome" "$URL" || open "$URL"
 else
   open -a "Google Chrome" "$ROOT/launcher/index.html" || open "$ROOT/launcher/index.html"
 fi

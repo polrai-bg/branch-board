@@ -1,12 +1,13 @@
 // Writes a launchd agent that runs the board at login and restarts it if it exits.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 const label = "local.branchboard";
 const root = process.cwd();
 const plistPath = join(homedir(), "Library/LaunchAgents", `${label}.plist`);
+const port = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).config.port;
 
 function plist() {
   const logs = join(root, ".branchboard", "logs");
@@ -29,7 +30,7 @@ function plist() {
     <string>-H</string>
     <string>127.0.0.1</string>
     <string>-p</string>
-    <string>3000</string>
+    <string>${port}</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -62,4 +63,4 @@ if (boot.status !== 0) {
   process.exit(boot.status ?? 1);
 }
 console.log(`Installed ${plistPath}`);
-console.log("Branch Board will start at login on http://127.0.0.1:3000 and restart if it exits.");
+console.log("Branch Board will start at login on http://127.0.0.1:${port} and restart if it exits.");
