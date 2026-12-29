@@ -1,3 +1,4 @@
+import { mapPool } from "./local.ts";
 import { DEFAULT_ISSUE_PATTERN, hasOwnCommits, pickBase, pickPR, sameRepo, type Comparison, type IssueInfo, type PR, type RemoteBranch } from "./merge.ts";
 
 const API = "https://api.github.com";
@@ -5,23 +6,54 @@ const API = "https://api.github.com";
 // One call is capped so a hung API cannot stall the refresh.
 export const GITHUB_FETCH_TIMEOUT_MS = 45_000;
 
+// GitHub limits bursts as well as hourly totals, and asks for few calls at once.
+const COMPARES_AT_ONCE = 4;
+// ponytail: a fixed minute, GitHub's stated minimum when it names no time. Double it per failure if limits repeat.
+const RATE_LIMIT_PAUSE_MS = 60_000;
+
 export class GitHubError extends Error {
   status: number;
+  // Set when GitHub is rate limiting. No call is sent before this time.
+  retryAt?: number;
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
 }
 
+// Kept between refreshes. A comparison of two commits never changes, so `compares` is keyed by their SHAs.
+export type GitHubState = { compares: Map<string, Comparison>; pausedUntil: number };
+
+export function newGitHubState(): GitHubState {
+  return { compares: new Map(), pausedUntil: 0 };
+}
+
 export type CollectOptions = {
+  state?: GitHubState;
   fetch?: typeof fetch;
   issuePattern?: string;
   extraIssueNumbers?: number[];
 };
 
-type FetchImpl = typeof fetch;
+type Client = { fetch: typeof fetch; token: string; state: GitHubState };
 
-async function gh<T>(fetchImpl: FetchImpl, token: string, path: string, init?: RequestInit, allowNotFound = false): Promise<T> {
+function rateLimited(state: GitHubState): GitHubError {
+  const error = new GitHubError(429, "GitHub rate limit reached.");
+  error.retryAt = state.pausedUntil;
+  return error;
+}
+
+// When to try again, or null if this response is not a rate limit. A 403 can also be a plain permission error.
+function pauseUntil(res: Response, message: string, limited: boolean): number | null {
+  const retryAfter = Number(res.headers.get("retry-after"));
+  if (retryAfter > 0) return Date.now() + retryAfter * 1000;
+  const reset = Number(res.headers.get("x-ratelimit-reset"));
+  if (res.headers.get("x-ratelimit-remaining") === "0" && reset > 0) return reset * 1000;
+  return limited || res.status === 429 || /rate limit/i.test(message) ? Date.now() + RATE_LIMIT_PAUSE_MS : null;
+}
+
+async function gh<T>({ fetch: fetchImpl, token, state }: Client, path: string, init?: RequestInit, allowNotFound = false): Promise<T> {
+  if (Date.now() < state.pausedUntil) throw rateLimited(state);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GITHUB_FETCH_TIMEOUT_MS);
   try {
@@ -37,6 +69,14 @@ async function gh<T>(fetchImpl: FetchImpl, token: string, path: string, init?: R
       cache: "no-store",
     });
     const body = await res.json().catch(() => ({}));
+    const limited = ((body.errors ?? []) as { type?: string }[]).some((error) => error.type === "RATE_LIMITED");
+    if (limited || res.status === 403 || res.status === 429) {
+      const until = pauseUntil(res, String(body.message ?? ""), limited);
+      if (until !== null) {
+        state.pausedUntil = Math.max(state.pausedUntil, until);
+        throw rateLimited(state);
+      }
+    }
     if (!res.ok) throw new GitHubError(res.status, `GitHub ${res.status}: ${body.message ?? res.statusText}`);
     const errors = ((body.errors ?? []) as { type?: string; message: string }[]).filter((error) => !(allowNotFound && error.type === "NOT_FOUND"));
     if (errors.length) throw new GitHubError(res.status, `GitHub GraphQL: ${errors[0].message}`);
@@ -86,8 +126,10 @@ type RefNode = {
 
 type CompareResponse = { ahead_by: number; behind_by: number; merge_base_commit: { sha: string } | null };
 
-async function compare(fetchImpl: FetchImpl, token: string, owner: string, repo: string, base: string, head: string): Promise<Comparison> {
-  const c = await gh<CompareResponse>(fetchImpl, token, `/repos/${owner}/${repo}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`);
+async function compare(client: Client, owner: string, repo: string, base: string, baseSha: string | undefined, head: string, headSha: string): Promise<Comparison> {
+  // A base that is not a branch in this repo has no known SHA. GitHub usually answers 404 for it.
+  const range = baseSha ? `${baseSha}...${headSha}` : `${encodeURIComponent(base)}...${encodeURIComponent(head)}`;
+  const c = await gh<CompareResponse>(client, `/repos/${owner}/${repo}/compare/${range}?per_page=1`);
   return { base, ahead: c.ahead_by, behind: c.behind_by, mergeBase: c.merge_base_commit?.sha ?? null };
 }
 
@@ -155,8 +197,7 @@ type IssueNode = {
 };
 
 async function lookupIssues(
-  fetchImpl: FetchImpl,
-  token: string,
+  client: Client,
   owner: string,
   repo: string,
   numbers: number[],
@@ -175,8 +216,7 @@ async function lookupIssues(
       .join("\n");
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`;
     const page = await gh<{ data: { repository: Record<string, IssueNode | null> | null } }>(
-      fetchImpl,
-      token,
+      client,
       "/graphql",
       { method: "POST", body: JSON.stringify({ query, variables: { owner, name: repo } }) },
       true, // A "#21" in a commit message is often a PR or a typo. GitHub answers null for it and still returns the rest.
@@ -207,12 +247,12 @@ async function lookupIssues(
 }
 
 export async function collectRepo(token: string, owner: string, repo: string, bases: string[], opts: CollectOptions = {}): Promise<{ branches: RemoteBranch[]; issues: IssueInfo[] }> {
-  const fetchImpl = opts.fetch ?? fetch;
+  const state = opts.state ?? newGitHubState();
+  const client: Client = { fetch: opts.fetch ?? fetch, token, state };
   const nodes: RefNode[] = [];
   for (let cursor: string | null = null; ; ) {
     const page: { data: { repository: { refs: { pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: RefNode[] } } | null } } = await gh(
-      fetchImpl,
-      token,
+      client,
       "/graphql",
       { method: "POST", body: JSON.stringify({ query: QUERY, variables: { owner, name: repo, cursor } }) },
     );
@@ -225,44 +265,60 @@ export async function collectRepo(token: string, owner: string, repo: string, ba
 
   const fromClosings = closingIssueInfo(owner, repo, nodes);
   const existingBases = bases.filter((base) => nodes.some((node) => node.name === base));
-  // ponytail: compares for a repo fire at once; fine at a few dozen branches.
-  const branches = await Promise.all(
-    nodes
-      .filter((node) => node.target?.oid)
-      .map(async (node): Promise<RemoteBranch> => {
-        const prs = (node.associatedPullRequests?.nodes ?? []).filter(Boolean).map(mapPR);
-        const isBase = bases.includes(node.name);
-        let chosen: Comparison | null = null;
-        let baseGuessed = false;
-        if (!isBase) {
-          const pr = pickPR(prs);
-          const candidates = pr ? [pr.baseRefName] : existingBases;
-          const comparisons = (
-            await Promise.all(
-              candidates.map((base) =>
-                compare(fetchImpl, token, owner, repo, base, node.name).catch((error) =>
-                  error instanceof GitHubError && [404, 422].includes(error.status) ? null : Promise.reject(error),
-                ),
-              ),
-            )
-          ).filter((item): item is Comparison => item !== null);
-          chosen = pickBase(comparisons);
-          baseGuessed = !pr;
+  const shaByName = new Map(nodes.map((node) => [node.name, node.target?.oid]));
+  const cachePrefix = `${owner}/${repo}:`;
+  const used = new Set<string>();
+  const cachedCompare = async (base: string, node: RefNode): Promise<Comparison | null> => {
+    const baseSha = shaByName.get(base);
+    const headSha = node.target!.oid;
+    const key = `${cachePrefix}${baseSha}...${headSha}`;
+    used.add(key);
+    const hit = baseSha ? state.compares.get(key) : undefined;
+    // Two bases can sit on the same commit, so the name comes from this call.
+    if (hit) return { ...hit, base };
+    try {
+      const fresh = await compare(client, owner, repo, base, baseSha, node.name, headSha);
+      if (baseSha) state.compares.set(key, fresh);
+      return fresh;
+    } catch (error) {
+      if (error instanceof GitHubError && [404, 422].includes(error.status)) return null;
+      throw error;
+    }
+  };
+  const branches = await mapPool(
+    nodes.filter((node) => node.target?.oid),
+    COMPARES_AT_ONCE,
+    async (node): Promise<RemoteBranch> => {
+      const prs = (node.associatedPullRequests?.nodes ?? []).filter(Boolean).map(mapPR);
+      const isBase = bases.includes(node.name);
+      let chosen: Comparison | null = null;
+      let baseGuessed = false;
+      if (!isBase) {
+        const pr = pickPR(prs);
+        const candidates = pr ? [pr.baseRefName] : existingBases;
+        const comparisons: Comparison[] = [];
+        for (const base of candidates) {
+          const comparison = await cachedCompare(base, node);
+          if (comparison) comparisons.push(comparison);
         }
-        return {
-          repo,
-          name: node.name,
-          sha: node.target!.oid,
-          committedDate: node.target!.committedDate,
-          message: node.target!.message,
-          authorLogin: node.target!.author?.user?.login ?? null,
-          authorName: node.target!.author?.name ?? null,
-          prs,
-          compare: chosen,
-          baseGuessed,
-        };
-      }),
+        chosen = pickBase(comparisons);
+        baseGuessed = !pr;
+      }
+      return {
+        repo,
+        name: node.name,
+        sha: node.target!.oid,
+        committedDate: node.target!.committedDate,
+        message: node.target!.message,
+        authorLogin: node.target!.author?.user?.login ?? null,
+        authorName: node.target!.author?.name ?? null,
+        prs,
+        compare: chosen,
+        baseGuessed,
+      };
+    },
   );
+  for (const key of state.compares.keys()) if (key.startsWith(cachePrefix) && !used.has(key)) state.compares.delete(key);
 
   const numbers = candidateNumbers(owner, repo, branches, opts.issuePattern ?? DEFAULT_ISSUE_PATTERN, opts.extraIssueNumbers ?? []);
   // Handoff Remaining work lives in a comment. Fetch comments only for issues tied to an unmerged branch.
@@ -286,7 +342,7 @@ export async function collectRepo(token: string, owner: string, repo: string, ba
     });
     if (linked) withHandoff.add(number);
   }
-  const lookedUp = numbers.length ? await lookupIssues(fetchImpl, token, owner, repo, numbers, withHandoff) : [];
+  const lookedUp = numbers.length ? await lookupIssues(client, owner, repo, numbers, withHandoff) : [];
   const issues = new Map<number, IssueInfo>();
   for (const issue of fromClosings) issues.set(issue.number, issue);
   for (const issue of lookedUp) issues.set(issue.number, issue);

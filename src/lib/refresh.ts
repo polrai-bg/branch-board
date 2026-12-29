@@ -2,8 +2,8 @@ import { collectClaudeAgents, buildPathToBranch } from "./agents-claude.ts";
 import { mergeCollections } from "./assemble.ts";
 import { localDay, readSnapshot, writeDailyCounts, writeSnapshot, type Snapshot } from "./cache.ts";
 import { loadConfig } from "./config.ts";
-import { collectRepo } from "./github.ts";
-import { collectLocal, defaultGit, parseWorktrees, liveWorktrees } from "./local.ts";
+import { collectRepo, newGitHubState, type GitHubState } from "./github.ts";
+import { collectLocal, defaultGit, mapPool, parseWorktrees, liveWorktrees } from "./local.ts";
 import { buildRows, countsByRepo, type AgentSession, type TaskItem } from "./merge.ts";
 import { checklistTasksFromSnapshot } from "./tasks.ts";
 import { buildPathToRepo, collectClaudeTasks } from "./tasks-claude.ts";
@@ -12,6 +12,7 @@ import { buildPathToRepo, collectClaudeTasks } from "./tasks-claude.ts";
 const g = globalThis as unknown as {
   bbRefresh?: Promise<Snapshot>;
   bbTimer?: NodeJS.Timeout;
+  bbGitHub?: GitHubState;
   bbTaskCache?: Map<string, { mtimeMs: number; tasks: TaskItem[]; errors: string[] }>;
 };
 
@@ -50,14 +51,18 @@ async function run(): Promise<Snapshot> {
     if (!token) {
       errors.push({ message: "GITHUB_TOKEN is missing from .env.local.", setup: true });
     } else {
-      remoteResults = await Promise.allSettled(
-        cfg.repos.map((repo) =>
+      const state = (g.bbGitHub ??= newGitHubState());
+      // Two repos at a time, so a cold start does not send every repo's compares at once.
+      remoteResults = await mapPool(cfg.repos, 2, async (repo) => {
+        const [settled] = await Promise.allSettled([
           collectRepo(token, cfg.github.owner, repo.name, repo.bases, {
+            state,
             issuePattern: cfg.issuePattern,
             extraIssueNumbers: cfg.branchOverrides.filter((override) => override.repo === repo.name && override.issue).map((override) => override.issue!),
           }),
-        ),
-      );
+        ]);
+        return settled;
+      });
     }
 
     const localScans = await Promise.all(

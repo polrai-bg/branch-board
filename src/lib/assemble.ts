@@ -7,6 +7,10 @@ export type Collected = { branches: RemoteBranch[]; issues: IssueInfo[] };
 export type RepoError = { message: string; setup?: boolean };
 
 export function describeRepoError(repo: string, error: unknown): RepoError {
+  // The limit is on the account, not the repo. The same text for every repo lets mergeCollections report it once.
+  if (error instanceof GitHubError && error.retryAt) {
+    return { message: `GitHub rate limit reached. Next try after ${new Date(error.retryAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` };
+  }
   const setup = error instanceof GitHubError && error.status === 401;
   const detail = error instanceof Error ? error.message : "unknown error";
   return {
@@ -36,7 +40,8 @@ export function mergeCollections(
       branches.push(...remote.value.branches);
       issues.push(...remote.value.issues);
     } else {
-      errors.push(describeRepoError(repo.name, remote.reason));
+      const described = describeRepoError(repo.name, remote.reason);
+      if (!errors.some((error) => error.message === described.message)) errors.push(described);
       branches.push(...prev.branches.filter((branch) => branch.repo === repo.name));
       issues.push(...prev.issues.filter((issue) => issue.repo === repo.name));
     }
