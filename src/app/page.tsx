@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Flag, Row, TaskItem } from "@/lib/merge.ts";
-import { FLAG_ORDER, STATUS_ORDER, UNFINISHED_STATUSES, inInbox, openTasks, sectionOf, taskColumnLabel } from "@/lib/merge.ts";
+import { FLAG_ORDER, STATUS_ORDER, UNFINISHED_STATUSES, inInbox, mergedAndDone, openTasks, sectionOf, taskColumnLabel } from "@/lib/merge.ts";
 
 type Data = {
   owner: string;
@@ -236,7 +236,7 @@ function Graph({ rows, repo, agent, search, onOpen }: { rows: Row[]; repo: strin
       (!repo || row.repo === repo) &&
       (!agent || row.agent === agent) &&
       (!search || row.name.toLowerCase().includes(search.toLowerCase())) &&
-      (row.status === "Base" || row.status !== "Merged"),
+      !mergedAndDone(row),
   );
   const names = [...new Set(shown.map((row) => row.repo))].sort();
   if (names.length === 0) return <p className="empty">No open branches.</p>;
@@ -595,7 +595,7 @@ export default function Board() {
       (!status || row.status === status) &&
       matchesFlag(row, flag) &&
       (!search || row.name.toLowerCase().includes(search.toLowerCase()) || (row.localPath?.toLowerCase().includes(search.toLowerCase()) ?? false)) &&
-      (!hideMerged || status === "Merged" || row.status !== "Merged" || openTasks(row.tasks).length > 0) &&
+      (!hideMerged || status === "Merged" || !mergedAndDone(row)) &&
       (view !== "inbox" || inInbox(row, data?.staleDays ?? 7)),
   );
 
@@ -604,15 +604,24 @@ export default function Board() {
       const remote = row.where !== "Local" ? " and on GitHub" : "";
       if (!window.confirm(`Delete ${row.name} from ${row.repo}${remote}? This cannot be undone.`)) return;
       try {
-        const res = await fetch("/api/done", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ repo: row.repo, branch: row.name }),
-        });
-        const body = (await res.json().catch(() => null)) as { error?: string; github?: boolean } | null;
+        const send = async (confirm?: string) => {
+          const res = await fetch("/api/done", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repo: row.repo, branch: row.name, confirm }),
+          });
+          const body = (await res.json().catch(() => null)) as { error?: string; github?: boolean; sha?: string; confirm?: string; reasons?: string[] } | null;
+          return { res, body };
+        };
+        let { res, body } = await send();
+        if (res.status === 409 && body?.confirm) {
+          if (!window.confirm(`${row.name} still has work in it:\n\n${(body.reasons ?? []).join("\n")}\n\nDelete it anyway?`)) return;
+          ({ res, body } = await send(body.confirm));
+        }
         if (!res.ok) throw new Error(body?.error || `Delete failed (${res.status})`);
-        setNote(body?.github ? `Deleted ${row.name} on this Mac and on GitHub.` : `Deleted ${row.name} on this Mac.`);
+        // refreshNow clears the note, so set it after.
         await refreshNow();
+        setNote(`Deleted ${row.name}${body?.github ? " and its GitHub branch" : " on this Mac"}. Its last commit was ${body?.sha}.`);
       } catch (error) {
         setLoadError(said(error));
       }
@@ -970,7 +979,7 @@ export default function Board() {
                         {displayPath(row.localPath)}
                       </button>
                     )}
-                    {row.status !== "Base" && (
+                    {row.status !== "Base" && !row.detached && (
                       <button type="button" className="push done" onClick={() => void markDone(row)}>
                         Done
                       </button>

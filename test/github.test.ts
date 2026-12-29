@@ -77,3 +77,49 @@ test("deleted PR base keeps the row with no counts, and UNKNOWN mergeable stays 
   assert.equal(urls.some((url) => url.includes("/compare/main")), false);
   assert.equal(issues.find((issue) => issue.number === 7)?.title, "Seven");
 });
+
+function refsPage(message: string) {
+  const author = { name: "A", user: { login: "a" } };
+  return {
+    data: {
+      repository: {
+        refs: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            { name: "main", target: { oid: "base", committedDate: "2026-01-01T00:00:00Z", message: "init", author }, associatedPullRequests: { nodes: [] } },
+            { name: "7-topic", target: { oid: "abc", committedDate: "2026-01-02T00:00:00Z", message, author }, associatedPullRequests: { nodes: [] } },
+          ],
+        },
+      },
+    },
+  };
+}
+
+function lookupReturning(body: unknown): typeof fetch {
+  return async (input, init) => {
+    if (String(input).includes("/compare/")) return json(200, { ahead_by: 1, behind_by: 0, merge_base_commit: { sha: "base" } });
+    const query = JSON.parse(String(init?.body)).query as string;
+    return json(200, query.includes("issue(number:") ? body : refsPage("Follow up to #21"));
+  };
+}
+
+test("a #number that is not an issue does not fail the repo or drop the other issues", async () => {
+  const fetchImpl = lookupReturning({
+    data: { repository: { i_7: { number: 7, title: "Seven", state: "OPEN" }, i_21: null } },
+    errors: [{ type: "NOT_FOUND", path: ["repository", "i_21"], message: "Could not resolve to an Issue with the number of 21." }],
+  });
+  const { branches, issues } = await collectRepo("token", "example-owner", "demo-repo", ["main"], { fetch: fetchImpl });
+  assert.equal(branches.length, 2);
+  assert.deepEqual(issues.map((issue) => issue.number), [7]);
+});
+
+test("any other issue lookup error still fails the repo", async () => {
+  const fetchImpl = lookupReturning({
+    data: { repository: { i_7: null, i_21: null } },
+    errors: [
+      { type: "NOT_FOUND", message: "Could not resolve to an Issue with the number of 21." },
+      { type: "FORBIDDEN", message: "Resource not accessible" },
+    ],
+  });
+  await assert.rejects(() => collectRepo("token", "example-owner", "demo-repo", ["main"], { fetch: fetchImpl }), /Resource not accessible/);
+});

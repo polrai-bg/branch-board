@@ -1,6 +1,6 @@
 # Branch Board
 
-A local web page that lists every branch across your GitHub repos, which agent made it (Claude, Cursor, Codex, and others), its base, and whether it is merged, in review, or still in progress. Read-only. Runs on your Mac at `http://127.0.0.1:4747`.
+A local web page that lists every branch across your GitHub repos, which agent made it (Claude, Cursor, Codex, and others), its base, and whether it is merged, in review, or still in progress. Read-only, apart from `git fetch --prune` and the **Done** button. Runs on your Mac at `http://127.0.0.1:4747`.
 
 Visual direction lives in `DESIGN.md`: warm paper chrome, Claude Desktop calm, GitKraken-style scannable status.
 
@@ -23,7 +23,7 @@ First match wins:
 
 | Status | Rule |
 | --- | --- |
-| Merged | A PR from the branch is merged, or it has a PR and zero commits not in its base |
+| Merged | A PR from the branch is merged and no newer PR is open, or it has a PR and zero commits not in its base |
 | Conflicts | Open PR that GitHub says cannot merge cleanly |
 | Open PR | Open PR that can merge, or GitHub has not decided yet |
 | Unsaved | A local work copy has uncommitted edits |
@@ -33,9 +33,13 @@ First match wins:
 | Empty | No PR and zero commits of its own |
 | Base | A configured base branch, such as `main` or `development`. It is not unfinished work |
 
+**Hide merged** keeps a merged branch visible while it has uncommitted edits, unpushed commits, or open tasks.
+
 Unsaved, Unpushed, and Local only are the Unfinished local group. The Where column says GitHub, Local, or Both.
 
 Click a row to see the last 5 commits, the merge base, and the raw record. Repo, agent, status, flag, search, and Hide merged are remembered in this browser.
+
+**Done** deletes a branch on GitHub and on this Mac. If it has commits that are not in a base or a merged PR, or a PR is still open, the board lists what would be lost and asks again. It refuses when the branch is checked out in any worktree, or when it changed on GitHub since the last fetch.
 
 ## Repos
 
@@ -44,6 +48,8 @@ Click a row to see the last 5 commits, the merge base, and the raw record. Repo,
 ## Desktop icon
 
 `Branch Board.app` opens `launcher/index.html` in Chrome. **Start** runs the board and then opens `http://127.0.0.1:4747`. If the board is already running, **Start** just opens it. Drag the app to the Desktop or the Dock.
+
+The board answers only at `127.0.0.1`, `localhost`, or `[::1]`. A request sent to any other host name gets a 403.
 
 ## Stay running
 

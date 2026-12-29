@@ -22,7 +22,8 @@ const REF_FORMAT = `%(refname:short)${FIELD}%(objectname)${FIELD}%(upstream:shor
 // user's login, so git would fetch with the board's read-only token instead of the user's own credentials.
 export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const { GITHUB_TOKEN: _github, GH_TOKEN: _gh, ...rest } = env;
-  return { ...rest, GIT_TERMINAL_PROMPT: "0" };
+  // Without this, a background `git status` takes index.lock and can fail a git command running in that worktree.
+  return { ...rest, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 }
 
 export function defaultGit(): GitRunner {
