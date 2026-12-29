@@ -44,3 +44,16 @@ test("missing local folder names the folder and keeps remote rows", () => {
   assert.equal(merged.locals.length, 0);
   assert.ok(merged.errors.some((error) => error.message.includes(folder)));
 });
+
+test("a rate limit is reported once for all repos, and the previous rows remain", () => {
+  const limited = () => Object.assign(new GitHubError(403, "GitHub 403: You have exceeded a secondary rate limit."), { retryAt: Date.parse("2026-01-20T12:00:00Z") });
+  const merged = mergeCollections(
+    ["demo-repo", "other-repo"].map((name) => ({ name, localPath: null })),
+    { branches: [remote, { ...remote, repo: "other-repo" }], locals: [], issues: [] },
+    [{ status: "rejected", reason: limited() }, { status: "rejected", reason: limited() }],
+    [null, null],
+  );
+  assert.equal(merged.errors.length, 1);
+  assert.match(merged.errors[0].message, /rate limit/i);
+  assert.equal(merged.branches.length, 2);
+});

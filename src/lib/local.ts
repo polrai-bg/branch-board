@@ -94,7 +94,7 @@ export function liveWorktrees(trees: WorktreeInfo[], exists: (path: string) => b
   return trees.filter((tree) => !tree.prunable && tree.path && exists(tree.path));
 }
 
-async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   async function worker() {

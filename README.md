@@ -15,6 +15,8 @@ The port is set once, in `package.json` under `config.port` (default 4747). Chan
 3. Create `.env.local` with one line: `GITHUB_TOKEN=github_pat_...`. The token needs read access to Contents, Pull requests, Issues, and Metadata on each listed repo.
 4. `npm run dev` and open `http://127.0.0.1:4747`.
 
+Comparisons are kept in memory by commit, so a refresh only asks GitHub about branches that moved. If GitHub rate limits the board, it stops calling until the time GitHub gives and shows the last good data.
+
 The app refuses to start without `branchboard.config.json`. It refreshes from GitHub every `refreshMinutes` (default 2). The page shows the cached snapshot on load, then refreshes, and polls every 30 seconds.
 
 ## Statuses
