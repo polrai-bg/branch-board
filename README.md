@@ -1,6 +1,6 @@
 # Branch Board
 
-A local web page that lists every branch across your GitHub repos, which agent made it (Claude, Cursor, Codex, and others), its base, and whether it is merged, in review, or still in progress. Read-only. Runs on your Mac at `http://127.0.0.1:4747`.
+A local web page that lists every branch across your GitHub repos, which agent made it (Claude, Cursor, Codex, and others), its base, and whether it is merged, in review, or still in progress. Read-only, apart from `git fetch --prune` and the **Done** button. Runs on your Mac at `http://127.0.0.1:4747`.
 
 Visual direction lives in `DESIGN.md`: warm paper chrome, Claude Desktop calm, GitKraken-style scannable status.
 
@@ -36,6 +36,8 @@ First match wins:
 Unsaved, Unpushed, and Local only are the Unfinished local group. The Where column says GitHub, Local, or Both.
 
 Click a row to see the last 5 commits, the merge base, and the raw record. Repo, agent, status, flag, search, and Hide merged are remembered in this browser.
+
+**Done** deletes a branch on GitHub and on this Mac. If it has commits that are not in a base or a merged PR, or a PR is still open, the board lists what would be lost and asks again. It refuses when the branch is checked out in any worktree, or when it changed on GitHub since the last fetch.
 
 ## Repos
 

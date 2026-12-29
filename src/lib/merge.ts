@@ -11,6 +11,8 @@ export type PR = {
   state: "OPEN" | "MERGED" | "CLOSED";
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
   baseRefName: string;
+  // The branch tip the PR had, or was merged at. Missing in snapshots written before this field existed.
+  headRefOid?: string;
   // Newest of this and the branch tip is "review activity" for Stalled review.
   // GitHub moves updatedAt on pushes, reviews, comments, and edits.
   updatedAt?: string | null;

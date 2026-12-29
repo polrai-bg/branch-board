@@ -21,7 +21,7 @@ export type CollectOptions = {
 
 type FetchImpl = typeof fetch;
 
-async function gh<T>(fetchImpl: FetchImpl, token: string, path: string, init?: RequestInit): Promise<T> {
+async function gh<T>(fetchImpl: FetchImpl, token: string, path: string, init?: RequestInit, allowNotFound = false): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GITHUB_FETCH_TIMEOUT_MS);
   try {
@@ -38,7 +38,8 @@ async function gh<T>(fetchImpl: FetchImpl, token: string, path: string, init?: R
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new GitHubError(res.status, `GitHub ${res.status}: ${body.message ?? res.statusText}`);
-    if (body.errors?.length) throw new GitHubError(res.status, `GitHub GraphQL: ${body.errors[0].message}`);
+    const errors = ((body.errors ?? []) as { type?: string; message: string }[]).filter((error) => !(allowNotFound && error.type === "NOT_FOUND"));
+    if (errors.length) throw new GitHubError(res.status, `GitHub GraphQL: ${errors[0].message}`);
     return body;
   } finally {
     clearTimeout(timer);
@@ -54,7 +55,7 @@ const QUERY = `query($owner: String!, $name: String!, $cursor: String) {
         target { ... on Commit { oid committedDate message author { name user { login } } } }
         associatedPullRequests(first: 5, orderBy: { field: CREATED_AT, direction: DESC }) {
           nodes {
-            number url state mergeable baseRefName updatedAt body
+            number url state mergeable baseRefName headRefOid updatedAt body
             closingIssuesReferences(first: 20) {
               nodes { number title state repository { nameWithOwner } }
             }
@@ -75,6 +76,7 @@ type RefNode = {
       state: PR["state"];
       mergeable: PR["mergeable"];
       baseRefName: string;
+      headRefOid?: string;
       updatedAt?: string | null;
       body?: string | null;
       closingIssuesReferences?: { nodes: { number: number; title?: string; state?: IssueInfo["state"]; repository?: { nameWithOwner?: string } }[] };
@@ -96,6 +98,7 @@ function mapPR(node: NonNullable<RefNode["associatedPullRequests"]>["nodes"][num
     state: node.state,
     mergeable: node.mergeable,
     baseRefName: node.baseRefName,
+    headRefOid: node.headRefOid,
     updatedAt: node.updatedAt ?? null,
     body: node.body ?? null,
     closingIssues: (node.closingIssuesReferences?.nodes ?? []).filter(Boolean).map((issue) => ({
@@ -176,6 +179,7 @@ async function lookupIssues(
       token,
       "/graphql",
       { method: "POST", body: JSON.stringify({ query, variables: { owner, name: repo } }) },
+      true, // A "#21" in a commit message is often a PR or a typo. GitHub answers null for it and still returns the rest.
     );
     const repository = page.data?.repository;
     if (!repository) continue;

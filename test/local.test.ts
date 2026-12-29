@@ -224,4 +224,6 @@ test("git never sees the board's GitHub token", () => {
   assert.equal(env.PATH, "/usr/bin");
   assert.equal(env.HOME, "/home/demo");
   assert.equal(env.GIT_TERMINAL_PROMPT, "0");
+  // Background scans must not take index.lock in a worktree someone else is using.
+  assert.equal(env.GIT_OPTIONAL_LOCKS, "0");
 });

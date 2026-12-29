@@ -8,7 +8,7 @@ const cfg = JSON.parse(readFileSync("branchboard.config.json", "utf8"));
 const needles = [cfg.github?.owner, ...cfg.repos.map((r) => r.name), ...cfg.repos.flatMap((r) => (r.localPath ? [r.localPath, r.localPath.replace(/^~/, homedir())] : []))]
   .filter((s) => s && s.length > 3);
 
-const files = execFileSync("git", ["diff", "--cached", "--name-only", "--diff-filter=ACM", "-z"], { encoding: "utf8" })
+const files = execFileSync("git", ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACM", "-z"], { encoding: "utf8" })
   .split("\0")
   .filter(Boolean);
 
