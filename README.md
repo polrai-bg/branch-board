@@ -23,7 +23,7 @@ First match wins:
 
 | Status | Rule |
 | --- | --- |
-| Merged | A PR from the branch is merged, or it has a PR and zero commits not in its base |
+| Merged | A PR from the branch is merged and no newer PR is open, or it has a PR and zero commits not in its base |
 | Conflicts | Open PR that GitHub says cannot merge cleanly |
 | Open PR | Open PR that can merge, or GitHub has not decided yet |
 | Unsaved | A local work copy has uncommitted edits |
@@ -32,6 +32,8 @@ First match wins:
 | WIP | No open PR, at least one commit not in its base. Flagged Stale after `staleDays` without a commit |
 | Empty | No PR and zero commits of its own |
 | Base | A configured base branch, such as `main` or `development`. It is not unfinished work |
+
+**Hide merged** keeps a merged branch visible while it has uncommitted edits, unpushed commits, or open tasks.
 
 Unsaved, Unpushed, and Local only are the Unfinished local group. The Where column says GitHub, Local, or Both.
 
@@ -46,6 +48,8 @@ Click a row to see the last 5 commits, the merge base, and the raw record. Repo,
 ## Desktop icon
 
 `Branch Board.app` opens `launcher/index.html` in Chrome. **Start** runs the board and then opens `http://127.0.0.1:4747`. If the board is already running, **Start** just opens it. Drag the app to the Desktop or the Dock.
+
+The board answers only at `127.0.0.1`, `localhost`, or `[::1]`. A request sent to any other host name gets a 403.
 
 ## Stay running
 

@@ -193,12 +193,13 @@ export function hasOwnCommits(b: StatusInput): boolean {
   return ahead != null && ahead > 0;
 }
 
-// First match wins. Zero-ahead with no PR at all is Empty, not Merged: an untouched agent branch and a branch
+// First match wins. pickPR prefers an open PR, so a branch reused after a merge is judged by its new PR.
+// Zero-ahead with no PR at all is Empty, not Merged: an untouched agent branch and a branch
 // fast-forward merged by hand look identical by commit count, and the first is far more common. Zero-ahead with a PR is Merged.
 export function statusOf(b: StatusInput): Status {
   const pr = pickPR(b.prs);
   const ahead = commitsNotInBase(b);
-  if (b.prs.some((p) => p.state === "MERGED") || (pr && ahead === 0)) return "Merged";
+  if (pr && (pr.state === "MERGED" || ahead === 0)) return "Merged";
   if (pr?.state === "OPEN") return pr.mergeable === "CONFLICTING" ? "Conflicts" : "Open PR";
   if (b.dirty) return "Unsaved";
   if (!b.neverPushed && (b.unpushed ?? 0) > 0) return "Unpushed";
@@ -516,11 +517,17 @@ export function sessionNeedsInput(sessions: readonly AgentSession[] | undefined)
   return (sessions ?? []).some((session) => session.state === "Needs input");
 }
 
+// Merged, with nothing left behind. A merged branch with unsaved or unpushed work, or open tasks, must stay visible.
+export function mergedAndDone(row: { status: Status; dirty: boolean; unpushed?: number; tasks?: readonly TaskItem[] }): boolean {
+  return row.status === "Merged" && !row.dirty && !row.unpushed && openTasks(row.tasks ?? []).length === 0;
+}
+
 export function inInbox(
   row: {
     status: Status;
     flags: readonly Flag[];
     dirty: boolean;
+    unpushed?: number;
     localPath: string | null;
     daysAgo: number;
     tasks?: readonly TaskItem[];
@@ -530,9 +537,8 @@ export function inInbox(
 ): boolean {
   // A dirty checkout is work on this Mac even when the branch is main.
   if (row.localPath && row.dirty) return true;
-  // A merged branch whose checklist is still open is not done yet.
-  if (row.status === "Merged" && openTasks(row.tasks ?? []).length > 0) return true;
-  if (row.status === "Merged" || row.status === "Base") return false;
+  if (row.status === "Merged") return !mergedAndDone(row);
+  if (row.status === "Base") return false;
   if (row.status === "Conflicts" || row.status === "Local only" || row.status === "Unsaved" || row.status === "Unpushed") return true;
   if (row.localPath && row.dirty) return true;
   if (row.flags.includes("Possible duplicate")) return true;

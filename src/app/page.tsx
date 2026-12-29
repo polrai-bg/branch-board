@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Flag, Row, TaskItem } from "@/lib/merge.ts";
-import { FLAG_ORDER, STATUS_ORDER, UNFINISHED_STATUSES, inInbox, openTasks, sectionOf, taskColumnLabel } from "@/lib/merge.ts";
+import { FLAG_ORDER, STATUS_ORDER, UNFINISHED_STATUSES, inInbox, mergedAndDone, openTasks, sectionOf, taskColumnLabel } from "@/lib/merge.ts";
 
 type Data = {
   owner: string;
@@ -236,7 +236,7 @@ function Graph({ rows, repo, agent, search, onOpen }: { rows: Row[]; repo: strin
       (!repo || row.repo === repo) &&
       (!agent || row.agent === agent) &&
       (!search || row.name.toLowerCase().includes(search.toLowerCase())) &&
-      (row.status === "Base" || row.status !== "Merged"),
+      !mergedAndDone(row),
   );
   const names = [...new Set(shown.map((row) => row.repo))].sort();
   if (names.length === 0) return <p className="empty">No open branches.</p>;
@@ -595,7 +595,7 @@ export default function Board() {
       (!status || row.status === status) &&
       matchesFlag(row, flag) &&
       (!search || row.name.toLowerCase().includes(search.toLowerCase()) || (row.localPath?.toLowerCase().includes(search.toLowerCase()) ?? false)) &&
-      (!hideMerged || status === "Merged" || row.status !== "Merged" || openTasks(row.tasks).length > 0) &&
+      (!hideMerged || status === "Merged" || !mergedAndDone(row)) &&
       (view !== "inbox" || inInbox(row, data?.staleDays ?? 7)),
   );
 

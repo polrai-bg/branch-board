@@ -12,6 +12,7 @@ import {
   sectionOf,
   duplicateKeys,
   inInbox,
+  mergedAndDone,
   STATUS_ORDER,
   statusOf,
   summaryCounts,
@@ -486,4 +487,22 @@ test("Tasks open flag, column label, and metric", () => {
   // Fully completed lists are filtered by the collector; a lone completed task still attached shows no flag.
   assert.equal(done[0]?.flags.includes("Tasks open"), false);
   assert.equal(inInbox(done[0]!, 7), false);
+});
+
+test("an open PR wins over an older merged PR from the same branch", () => {
+  assert.equal(statusOf(branch({ prs: [pr("MERGED"), pr("OPEN")], ahead: 3 })), "Open PR");
+  assert.equal(statusOf(branch({ prs: [pr("MERGED"), pr("OPEN", "CONFLICTING")], ahead: 3 })), "Conflicts");
+  assert.equal(statusOf(branch({ prs: [pr("MERGED"), pr("CLOSED")], ahead: 3 })), "Merged");
+});
+
+test("a merged branch counts as done only when nothing on this Mac would be missed", () => {
+  const row = { status: "Merged", dirty: false, unpushed: 0, tasks: [] } as const;
+  assert.equal(mergedAndDone(row), true);
+  assert.equal(mergedAndDone({ ...row, dirty: true }), false);
+  assert.equal(mergedAndDone({ ...row, unpushed: 2 }), false);
+  assert.equal(mergedAndDone({ ...row, status: "WIP" }), false);
+});
+
+test("a merged branch with unpushed commits is in the inbox", () => {
+  assert.equal(inInbox({ status: "Merged", flags: [], dirty: false, unpushed: 2, localPath: null, daysAgo: 0 }, 7), true);
 });
